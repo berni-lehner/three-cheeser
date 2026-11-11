@@ -8,6 +8,7 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 
+from .browsers import ensure_browsers_path, launch_error_hint
 from .ffmpeg import encode_frames, find_ffmpeg, probe_video
 from .project import code_hash, ensure_node_deps, slug
 from .server import StaticServer
@@ -40,7 +41,8 @@ class ThreejsRender:
                  fps: int | None = None, duration: float | None = None,
                  use_gpu: bool = False, headless: bool = True,
                  frame_timeout_s: float = 300, restart_every: int = 300, max_retries: int = 3,
-                 install_node_deps: bool = True, ffmpeg_bin: Path | str | None = None):
+                 install_node_deps: bool = True, ffmpeg_bin: Path | str | None = None,
+                 npm_bin: Path | str | None = None):
         self.project_dir = Path(project_dir).expanduser().resolve()
         self.entry_html = entry_html
         self.output_dir = Path(output_dir).expanduser().resolve() if output_dir else self.project_dir / "render"
@@ -52,6 +54,10 @@ class ThreejsRender:
         self.frame_timeout_s, self.restart_every, self.max_retries = frame_timeout_s, restart_every, max_retries
         self.install_node_deps = install_node_deps
         self._ffmpeg_bin = ffmpeg_bin
+        self.npm_bin = npm_bin                     # None = PATH, then nvm / fnm / volta / ... locations
+        switched = ensure_browsers_path()          # Flatpak / Snap editors: use the browsers in ~/.cache/ms-playwright
+        if switched:
+            print(f"using the Playwright browsers in {switched}")
         self._worker = AsyncWorker()
         self._server = StaticServer(self.project_dir)
         self.url: str | None = None
@@ -87,7 +93,7 @@ class ThreejsRender:
         entry = self.project_dir / self.entry_html
         if not entry.exists():
             raise FileNotFoundError(f"{entry} not found: is this a project folder made by the skill?")
-        ensure_node_deps(self.project_dir, self.install_node_deps)
+        ensure_node_deps(self.project_dir, self.install_node_deps, self.npm_bin)
         for d in (self.output_dir, self.frames_dir, self.stills_dir):
             d.mkdir(parents=True, exist_ok=True)
         self._server.start()
@@ -187,7 +193,10 @@ class ThreejsRender:
         path.write_text(json.dumps(want, indent=2))
 
     async def _open(self, pw, width, height):
-        browser = await pw.chromium.launch(headless=self.headless, args=self.GPU_ARGS if self.use_gpu else self.SOFTWARE_GL_ARGS)
+        try:
+            browser = await pw.chromium.launch(headless=self.headless, args=self.GPU_ARGS if self.use_gpu else self.SOFTWARE_GL_ARGS)
+        except Exception as exc:
+            raise RuntimeError(launch_error_hint(exc)) from None
         page = await browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
         page.set_default_timeout(self.frame_timeout_s * 1000)
         errors: list[str] = []

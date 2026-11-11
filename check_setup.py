@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Setup checker that also works before the package is installed.
 
-    python check_setup.py                                  # the tools
+    python check_setup.py                                  # Python, browser, Node.js, ffmpeg
     python check_setup.py threejs-videos/neon-valley       # + a project folder and one rendered test frame
     python check_setup.py --llm qwen3.8:27b                # + the local model for the agent notebook
 

@@ -4,10 +4,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
+from .node import find_npm, npm_env, npm_not_found_message
 from .skill import post_js
 
 THREE_VERSION = "0.186.1"
@@ -74,7 +74,7 @@ def missing_node_deps(project_dir: Path) -> list[str]:
     return [d for d in deps if not (Path(project_dir) / "node_modules" / d / "package.json").exists()]
 
 
-def ensure_node_deps(project_dir: Path, install: bool = True) -> None:
+def ensure_node_deps(project_dir: Path, install: bool = True, npm_bin: Path | str | None = None) -> None:
     """Run `npm install` when a package from package.json is missing in node_modules."""
     missing = missing_node_deps(project_dir)
     if not missing:
@@ -82,8 +82,8 @@ def ensure_node_deps(project_dir: Path, install: bool = True) -> None:
     print("missing node packages:", ", ".join(missing))
     if not install:
         raise RuntimeError("node packages missing and install_node_deps=False: run `npm install` in the project folder")
-    npm = shutil.which("npm")
+    npm = find_npm(npm_bin)
     if npm is None:
-        raise RuntimeError("npm not found: install Node.js, or run `npm install` in the project folder")
-    print("npm install ...")
-    subprocess.run([npm, "install", "--no-audit", "--no-fund"], cwd=project_dir, check=True)
+        raise RuntimeError(npm_not_found_message())
+    print(f"npm install ... ({npm})")
+    subprocess.run([npm, "install", "--no-audit", "--no-fund"], cwd=project_dir, env=npm_env(npm), check=True)

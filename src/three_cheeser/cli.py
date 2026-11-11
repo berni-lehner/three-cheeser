@@ -21,12 +21,14 @@ def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--headed", action="store_true", help="show the browser window")
     p.add_argument("--timeout", type=float, default=300, help="per-frame timeout in seconds (default %(default)s)")
     p.add_argument("--no-npm", action="store_true", help="do not run npm install when node packages are missing")
+    p.add_argument("--npm", type=Path, default=None,
+                   help="path to npm (or its folder) if it is not found automatically, e.g. ~/.nvm/versions/node/v22.11.0/bin/npm")
 
 
 def _renderer(args, **extra):
     from .renderer import ThreejsRender
     return ThreejsRender(args.project, output_dir=args.output, use_gpu=args.gpu, headless=not args.headed,
-                         frame_timeout_s=args.timeout, install_node_deps=not args.no_npm, **extra)
+                         frame_timeout_s=args.timeout, install_node_deps=not args.no_npm, npm_bin=args.npm, **extra)
 
 
 def _print_summary(summary: dict) -> None:
@@ -74,7 +76,7 @@ def cmd_create(args) -> int:
     from .agent import VideoAgent
     from .llm import LocalLLM
     llm = LocalLLM(model=args.model, host=args.host, backend=args.backend, num_ctx=args.num_ctx, think=args.think)
-    agent = VideoAgent(llm, videos_dir=args.videos)
+    agent = VideoAgent(llm, videos_dir=args.videos, npm_bin=args.npm)
     idea = args.idea or input("Your rough idea for the video: ")
     if not agent.interview(idea):
         print("stopped before the prompt was approved")
@@ -128,6 +130,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--num-ctx", type=int, default=40960, help="context window to request from Ollama")
     p.add_argument("--think", default=None, help="Ollama thinking: true/false/low/medium/high (default: model default)")
     p.add_argument("--fix-rounds", type=int, default=3, help="how often to send page errors back for a fix")
+    p.add_argument("--npm", type=Path, default=None, help="path to npm (or its folder) if it is not found automatically")
     p.set_defaults(func=cmd_create)
     return ap
 

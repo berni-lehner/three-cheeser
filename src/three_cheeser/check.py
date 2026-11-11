@@ -3,7 +3,7 @@
 
 Usage (inside the activated virtual environment):
 
-    three-cheeser check                                   # the tools only
+    three-cheeser check                                   # Python, browser, Node.js, ffmpeg
     three-cheeser check threejs-videos/neon-valley        # also a project folder + one rendered test frame
     three-cheeser check --llm qwen3.8:27b                 # also the local model (Ollama) for the agent notebook
     python check_setup.py ...                             # same, works before the package is installed
@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -36,9 +37,9 @@ def report(status: str, what: str, detail: str = "", hint: str = "") -> None:
         print(f"        -> {hint}")
 
 
-def version_of(cmd: list[str]) -> str | None:
+def version_of(cmd: list[str], env: dict | None = None) -> str | None:
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=env)
         text = (out.stdout or out.stderr).strip()
         return text.splitlines()[0] if text else None
     except (OSError, subprocess.SubprocessError):
@@ -51,8 +52,14 @@ def check_python() -> None:
     report("OK" if v >= (3, 10) else "FAIL", "Python", f"{platform.python_version()} ({sys.executable})",
            "install Python 3.10 or newer (see README step 1)")
     in_venv = sys.prefix != getattr(sys, "base_prefix", sys.prefix)
-    report("OK" if in_venv else "WARN", "Virtual environment", "active" if in_venv else "not active",
-           "activate it first (README step 2), or packages end up in your system Python")
+    conda = (Path(sys.prefix) / "conda-meta").is_dir()          # conda / mamba / miniforge environment
+    if in_venv:
+        report("OK", "Python environment", f"virtual environment ({sys.prefix})")
+    elif conda and os.environ.get("CONDA_DEFAULT_ENV") not in (None, "base") and Path(sys.prefix).parent.name == "envs":
+        report("OK", "Python environment", f"conda environment {Path(sys.prefix).name} ({sys.prefix})")
+    else:
+        report("WARN", "Python environment", "system Python or conda base",
+               "activate a virtual environment (README step 2) or a conda env, so packages stay separate")
 
 
 # ------------------------------------------------------------------ 2. Python packages
@@ -87,6 +94,12 @@ def check_browser() -> None:
     except ImportError:
         report("FAIL", "Chromium (Playwright)", "playwright package missing", "pip install playwright")
         return
+    from .browsers import browsers_dir, ensure_browsers_path, in_flatpak, in_snap, launch_error_hint
+    switched = ensure_browsers_path()
+    if in_flatpak() or in_snap():
+        report("WARN", "Sandboxed app", f"this Python runs inside {'Flatpak' if in_flatpak() else 'Snap'} "
+               "(e.g. an editor installed as Flatpak)", "if Chromium fails here, start Jupyter from a terminal")
+    report("OK", "Playwright browser folder", f"{browsers_dir()}" + (" (switched there: the app's own cache was empty)" if switched else ""))
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(args=SOFTWARE_GL_ARGS)
@@ -102,18 +115,30 @@ def check_browser() -> None:
                    "update Playwright: pip install -U playwright && python -m playwright install chromium")
             browser.close()
     except Exception as exc:  # browser binary missing, missing Linux libraries, ...
-        msg = str(exc).splitlines()[0][:160]
-        report("FAIL", "Chromium (Playwright)", msg,
-               "python -m playwright install chromium   (Linux: add --with-deps)")
+        hint = launch_error_hint(exc).splitlines()
+        report("FAIL", "Chromium (Playwright)", hint[0][:160],
+               "\n        ".join(hint[1:]) or "python -m playwright install chromium   (Linux: add --with-deps)")
 
 
 # ------------------------------------------------------------------ 4. Node.js / npm
 def check_node() -> None:
-    node, npm = shutil.which("node"), shutil.which("npm")
-    report("OK" if node else "FAIL", "Node.js", version_of([node, "--version"]) if node else "not found on PATH",
-           "install Node.js LTS (README step 5), then open a NEW terminal")
-    report("OK" if npm else "FAIL", "npm", version_of([npm, "--version"]) if npm else "not found on PATH",
-           "npm comes with Node.js; open a NEW terminal after installing Node")
+    from .node import find_node, find_npm, npm_env
+    try:
+        npm = find_npm()
+    except FileNotFoundError as exc:                       # THREE_CHEESER_NPM points nowhere
+        report("FAIL", "npm", str(exc), "fix or unset the THREE_CHEESER_NPM environment variable")
+        return
+    node = find_node(npm)
+    env = npm_env(npm) if npm else None
+    report("OK" if node else "FAIL", "Node.js", f"{version_of([node, '--version'])} ({node})" if node else "not found",
+           "install Node.js LTS (README step 4), then open a NEW terminal")
+    if not npm:
+        report("FAIL", "npm", "not found", "npm comes with Node.js; if `npm` works in a terminal, see README "
+               "'npm not found' (pass its path via THREE_CHEESER_NPM / NPM_BIN / --npm)")
+        return
+    on_path = shutil.which("npm") is not None
+    report("OK", "npm", f"{version_of([npm, '--version'], env)} ({npm})" + ("" if on_path else
+           " - not on this process's PATH, found in a version-manager folder; three-cheeser uses it from there"))
 
 
 # ------------------------------------------------------------------ 5. ffmpeg

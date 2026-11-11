@@ -97,8 +97,9 @@ class VideoAgent:
     """
 
     def __init__(self, llm: LocalLLM, videos_dir: Path | str = "threejs-videos", *,
-                 skill_path: Path | None = None, ask: Callable[[str], str] = input, echo: bool = True):
-        self.llm, self.ask, self.echo = llm, ask, echo
+                 skill_path: Path | None = None, ask: Callable[[str], str] = input, echo: bool = True,
+                 npm_bin: Path | str | None = None):
+        self.llm, self.ask, self.echo, self.npm_bin = llm, ask, echo, npm_bin
         self.videos_dir = Path(videos_dir)
         self.skill_text = load_skill(skill_path)
         self.messages: list[dict] = [{"role": "system", "content": PREAMBLE + "\n\n" + skill_body(self.skill_text)}]
@@ -220,7 +221,7 @@ class VideoAgent:
         issues = static_issues((self.project_dir / "scene.js").read_text(encoding="utf-8"))
         if issues:
             return issues
-        ensure_node_deps(self.project_dir)
+        ensure_node_deps(self.project_dir, npm_bin=self.npm_bin)
         r = ThreejsRender(self.project_dir, frame_timeout_s=120)
         try:
             return r.check_page()
@@ -269,7 +270,7 @@ class VideoAgent:
     def preview(self, times: list[float] | None = None, use_gpu: bool = False) -> list[Path]:
         """Render a few stills (JPEG) of the current project."""
         from .renderer import ThreejsRender
-        r = ThreejsRender(self.project_dir, use_gpu=use_gpu)
+        r = ThreejsRender(self.project_dir, use_gpu=use_gpu, npm_bin=self.npm_bin)
         try:
             r.setup()
             times = times or [round(r.duration * f, 2) for f in (0.1, 0.4, 0.7, 0.95)]

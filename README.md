@@ -16,7 +16,7 @@ included, is defined in the project's code and rendered exactly as written.
 | Package + CLI | `src/three_cheeser/` | `three-cheeser render / stills / check / create` |
 | Render notebook | `render_threejs_video.ipynb` | Step 6 in Jupyter, for people who prefer notebooks over the CLI |
 | Local-model notebook | `create_video_with_local_llm.ipynb` | Steps 1–5 with a local model (default `qwen3.8:27b` via Ollama), with you answering the interview |
-| Setup checker | `check_setup.py` / `three-cheeser check` | Proves every tool works before the first render |
+| Setup checker | `check_setup.py` / `three-cheeser check` | Checks Python, browser, Node.js, ffmpeg (and a project or local model) before the first render |
 
 ```
 three-cheeser/
@@ -33,11 +33,12 @@ three-cheeser/
 │  ├─ server.py       StaticServer: serves the project folder to the browser
 │  ├─ ffmpeg.py       find ffmpeg, encode frames, read a video back
 │  ├─ project.py      project templates, code fingerprint, npm install
+│  ├─ node.py         finds npm/node, also when they are not on the PATH (nvm, fnm, volta, ...)
+│  ├─ browsers.py     finds Playwright's browsers, also from Flatpak / Snap editors
 │  ├─ skill.py        reads the skill and its post.js appendix
 │  ├─ llm.py          LocalLLM: streaming client for Ollama / OpenAI-compatible servers
 │  ├─ agent.py        VideoAgent: interview → prompt → scene.js → load-and-fix loop
 │  └─ check.py        the setup checker
-├─ tools/build_notebooks.py             ← regenerates the two notebooks
 └─ threejs-videos/                      ← one folder per video project
    └─ neon-valley/  PROMPT.md, index.html, scene.js, post.js, package.json, assets/
 ```
@@ -84,7 +85,8 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-The prompt now starts with `(.venv)`. **Activate it again in every new terminal.**
+The prompt now starts with `(.venv)`. **Activate it again in every new terminal.** A conda / mamba environment
+works just as well: activate it instead and skip the venv commands.
 
 > Windows: *"running scripts is disabled on this system"* →
 > `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned`, then activate again.
@@ -129,7 +131,7 @@ you want it elsewhere too (`winget install -e --id Gyan.FFmpeg`, `brew install f
 ### 6. Check everything
 
 ```bash
-three-cheeser check                                   # the tools
+three-cheeser check                                   # Python, browser, Node.js, ffmpeg
 three-cheeser check threejs-videos/neon-valley        # + a project: npm packages, page load, one test frame
 ```
 
@@ -256,10 +258,13 @@ If it stays black, press F12 and read the Console. Stop with Ctrl+C.
 | `python` opens the Microsoft Store (Windows) | Use `py`, or switch off the App execution aliases (step 1) |
 | *running scripts is disabled* / *npm.ps1 cannot be loaded* | `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned`, or `npm.cmd` |
 | `Executable doesn't exist ... chrome-headless-shell` | `python -m playwright install chromium` (after every Playwright upgrade too) |
+| Works with the CLI, but the notebook says `Executable doesn't exist at ~/.var/app/.../ms-playwright/...` | The editor is a Flatpak (or Snap) app and gives the kernel its own cache folder. three-cheeser now uses the browsers in `~/.cache/ms-playwright` by itself; if none are there, run `python -m playwright install chromium` in a terminal. If Chromium still won't start inside the sandbox, start `jupyter lab` from a terminal or use the CLI |
 | Chromium fails on Linux with a missing `lib...so` | `python -m playwright install --with-deps chromium` |
+| `npm not found` in a notebook although `npm` works in a terminal | Jupyter didn't read your shell's PATH (typical for nvm / fnm / volta). three-cheeser searches the usual install folders by itself; if it still fails, set `NPM_BIN` in the config cell to the output of `which npm` (CLI: `--npm PATH`, or the `THREE_CHEESER_NPM` environment variable) |
 | `npm install` fails behind a proxy | `npm config set proxy http://proxy:port` and `npm config set https-proxy http://proxy:port` |
 | `page did not get ready: ...` | The message is the browser error; preview the page and read the Console |
-| Notebook can't import `three_cheeser` | The kernel uses another Python: select the `.venv` interpreter / kernel |
+| `No module named 'three_cheeser'` in a notebook | The kernel runs a Python where the package isn't installed. Either select the `.venv` kernel, or install into the kernel's own environment: run `%pip install -e .` in a notebook cell (the notebook folder is the repo root), then `!python -m playwright install chromium`, then restart the kernel. Opened from the repo root, the notebooks also fall back to `src/` |
+| `No module named 'playwright'` (or `tqdm`, `imageio_ffmpeg`) | Same cause: `%pip install -e .` in a notebook cell, then restart the kernel |
 | Rendering is very slow | Expected with software WebGL; use `--gpu` (notebook: `USE_GPU = True`), or 30 fps in the prompt |
 | `Ollama server ... not reachable` | Start Ollama; check `HOST`; for LM Studio use `BACKEND = "openai"` and its port |
 | `[warning] ... context tokens used` | Raise `NUM_CTX` (e.g. 65536) if the GPU has the memory; Ollama silently drops old text otherwise |
@@ -280,4 +285,3 @@ Each project keeps its pinned three.js and postprocessing versions until you cha
 - The skill is the single source of truth for the interview, the code rules and `post.js`: the package reads
   `skills/three-cheeser/SKILL.md` (a normal install ships a copy inside the package) and writes `post.js` from its
   appendix into every new project.
-- Regenerate the notebooks after editing `tools/build_notebooks.py`: `python tools/build_notebooks.py`.
