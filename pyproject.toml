@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "three-cheeser"
+version = "0.1.0"
+description = "Deterministic Three.js explainer videos: interview -> production prompt -> t-driven Three.js code -> MP4"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "playwright>=1.45",
+    "tqdm>=4.60",
+    "imageio-ffmpeg>=0.5",
+]
+
+[project.optional-dependencies]
+notebook = ["jupyterlab>=4", "ipykernel>=6"]
+
+[project.scripts]
+three-cheeser = "three_cheeser.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/three_cheeser"]
+
+# the skill is the single source of truth for the interview, the code rules and post.js;
+# a normal (non-editable) install ships a copy inside the package
+[tool.hatch.build.targets.wheel.force-include]
+"skills/three-cheeser/SKILL.md" = "three_cheeser/data/SKILL.md"
